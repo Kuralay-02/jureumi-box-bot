@@ -529,6 +529,9 @@ async def run_automatic_24h_payment_reminder(app):
                 failures = []
                 sent = 0
                 for username, user_data in sorted(users.items()):
+                    chat_id = chat_ids.get(username)
+                    if not chat_id:
+                        continue
                     key = operation_key(
                         "reminder",
                         {
@@ -539,12 +542,6 @@ async def run_automatic_24h_payment_reminder(app):
                         },
                     )
                     if key + "/0" in delivered:
-                        continue
-                    chat_id = chat_ids.get(username)
-                    if not chat_id:
-                        failures.append(
-                            f"{username}: пользователь ещё не запустил бота"
-                        )
                         continue
                     try:
                         parts = split_message(
@@ -574,11 +571,15 @@ async def run_automatic_24h_payment_reminder(app):
                         failures.append(f"{username}: {error}")
                 if not failures:
                     await run_sheets(mark_auto_reminder_sent, due_boxes)
-                report = f"Автонапоминание об оплате. Отправлено: {sent}. Ожидают повторной попытки: {len(failures)}."
-                if failures:
-                    report += "\n" + "\n".join(failures)
-                for part in split_message(report):
-                    await telegram_call(app.bot.send_message, ADMIN_CHAT_ID, part)
+                if sent or failures:
+                    report = (
+                        f"Автонапоминание об оплате. Отправлено: {sent}. "
+                        f"Ожидают повторной попытки: {len(failures)}."
+                    )
+                    if failures:
+                        report += "\n" + "\n".join(failures)
+                    for part in split_message(report):
+                        await telegram_call(app.bot.send_message, ADMIN_CHAT_ID, part)
         except Exception as error:
             print(f"Ошибка автоматического напоминания за 24 часа: {error}")
         await asyncio.sleep(AUTO_REMINDER_INTERVAL_SECONDS)
