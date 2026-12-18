@@ -1177,6 +1177,8 @@ async def start(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
+    if not update.message or not update.effective_chat:
+        return
     chat_id = update.effective_chat.id
     ensure_subscriber(chat_id)
 
@@ -1567,10 +1569,13 @@ async def handle_username(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
+    # Edits and channel posts must not repeat a command or add a subscriber.
+    if not update.message or not update.message.text or not update.effective_chat:
+        return
     chat_id = update.effective_chat.id
     ensure_subscriber(chat_id)
 
-    message_text = (update.message.text or "").strip()
+    message_text = update.message.text.strip()
 
     # Постоянная кнопка подсчёта суммы
     if message_text == CALC_BUTTON:
@@ -1971,6 +1976,11 @@ async def handle_bot_error(update, context):
     import logging
 
     error = context.error
+    if update is None and getattr(context, "job", None) is None:
+        from telegram.error import NetworkError, RetryAfter, BadRequest
+        if isinstance(error, (NetworkError, RetryAfter)) and not isinstance(error, BadRequest):
+            logging.warning("Опрос Telegram временно прерван (%s), библиотека повторит запрос", type(error).__name__)
+            return
     logging.error(
         "Ошибка обработки сообщения", exc_info=(type(error), error, error.__traceback__)
     )
@@ -2006,13 +2016,13 @@ def main():
 
     app.add_handler(
         MessageHandler(
-            filters.TEXT & ~filters.COMMAND,
+            filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND,
             handle_username,
         )
     )
 
     app.add_error_handler(handle_bot_error)
-    app.run_polling()
+    app.run_polling(bootstrap_retries=5, drop_pending_updates=False)
 
 
 if __name__ == "__main__":
